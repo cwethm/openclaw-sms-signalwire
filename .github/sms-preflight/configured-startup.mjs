@@ -155,10 +155,10 @@ try {
   };
   const baseConfig = {
     gateway: { mode: 'local', bind: 'loopback', port, auth: { mode: 'token', token: gatewayToken }, controlUi: { enabled: false } },
-    agents: { defaults: { workspace: join(root, 'workspace'), heartbeat: { every: '0m' } } },
+    agents: { defaults: { workspace: join(root, 'workspace') } },
     browser: { enabled: false }, update: { checkOnStart: false, auto: { enabled: false } },
     discovery: { mdns: { mode: 'off' } },
-    logging: { level: 'info', consoleLevel: 'info', consoleStyle: 'plain', file: join(root, 'gateway.log') },
+    logging: { level: 'info', consoleLevel: 'info', consoleStyle: 'json', file: join(root, 'gateway.log') },
     plugins: { enabled: true, slots: { memory: 'none' } },
   };
   await writeFile(configPath, JSON.stringify(baseConfig, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
