@@ -1,0 +1,81 @@
+name: SMS SignalWire server validation
+
+on:
+  push:
+    branches: [ci/sms-signalwire-server-validation]
+    paths: [.github/workflows/sms-signalwire-validation.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sms-signalwire-server-validation
+  cancel-in-progress: false
+
+jobs:
+  sms-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CI: "true"
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - name: Checkout pinned feature source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 9680a800cd86f9f0d84b4255c8db15dabe0a1a2b
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Verify source identity
+        run: test "$(git rev-parse HEAD)" = 9680a800cd86f9f0d84b4255c8db15dabe0a1a2b
+      - name: Install pinned package manager
+        run: npm install --global pnpm@12.15.0 --ignore-scripts --no-audit --no-fund
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run existing SMS and related SDK tests
+        env:
+          OPENCLAW_STATE_DIR: ${{ runner.temp }}/sms-test-state
+          OPENCLAW_CONFIG_PATH: ${{ runner.temp }}/sms-test-state/openclaw.json
+        run: node scripts/run-vitest.mjs extensions/sms/src src/plugin-sdk/outbound-media.test.ts src/secrets/target-registry.docs.test.ts --maxWorkers=1
+      - name: Package extension source only
+        run: tar --exclude=node_modules -czf "$RUNNER_TEMP/sms-signalwire-9680a800-source.tgz" -C extensions/sms .
+      - name: Preserve tested source archive
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: sms-signalwire-9680a800-source
+          path: ${{ runner.temp }}/sms-signalwire-9680a800-source.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  host-plugin-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CI: "true"
+      NODE_OPTIONS: --max-old-space-size=4096
+      OPENCLAW_STATE_DIR: ${{ runner.temp }}/sms-host-state
+      OPENCLAW_CONFIG_PATH: ${{ runner.temp }}/sms-host-state/openclaw.json
+    steps:
+      - name: Checkout pinned extension source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 9680a800cd86f9f0d84b4255c8db15dabe0a1a2b
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Install published host version in disposable directory
+        run: npm install --prefix "$RUNNER_TEMP/sms-host" --ignore-scripts --no-audit --no-fund openclaw@2026.12.19
+      - name: Verify host version
+        run: node "$RUNNER_TEMP/sms-host/node_modules/openclaw/openclaw.mjs" --version
+      - name: Install extension without enabling its channel
+        run: node "$RUNNER_TEMP/sms-host/node_modules/openclaw/openclaw.mjs" plugins install "$GITHUB_WORKSPACE/extensions/sms" --force --accept-capabilities --no-enable
+      - name: Inspect extension runtime registrations
+        run: node "$RUNNER_TEMP/sms-host/node_modules/openclaw/openclaw.mjs" plugins inspect sms --runtime --json
