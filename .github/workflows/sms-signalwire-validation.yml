@@ -73,11 +73,28 @@ jobs:
         with:
           node-version: 24.24.0
           package-manager-cache: false
+      - name: Install pinned package manager for plugin build
+        run: npm install --global pnpm@12.15.0 --ignore-scripts --no-audit --no-fund
+      - name: Install locked build dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build and pack only the SMS plugin
+        env:
+          OPENCLAW_PLUGIN_NPM_BUNDLE_DEPENDENCIES: "1"
+        run: |
+          mkdir -p "$RUNNER_TEMP/sms-package"
+          node --import ./scripts/tsx.mjs scripts/lib/plugin-npm-build-and-pack.mts extensions/sms "$RUNNER_TEMP/sms-package"
+      - name: Preserve compiled plugin package
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: sms-signalwire-9680a800-compiled
+          path: ${{ runner.temp }}/sms-package/*.tgz
+          if-no-files-found: error
+          retention-days: 7
       - name: Install published host version in disposable directory
         run: npm install --prefix "$RUNNER_TEMP/sms-host" --ignore-scripts --no-audit --no-fund openclaw@2026.12.19
       - name: Verify host version
         run: node "$RUNNER_TEMP/sms-host/node_modules/openclaw/openclaw.mjs" --version
       - name: Install extension without enabling its channel
-        run: node "$RUNNER_TEMP/sms-host/node_modules/openclaw/openclaw.mjs" plugins install "$GITHUB_WORKSPACE/extensions/sms" --force --accept-capabilities --no-enable
+        run: node "$RUNNER_TEMP/sms-host/node_modules/openclaw/openclaw.mjs" plugins install "$RUNNER_TEMP/sms-package/openclaw-sms-2026.12.17.tgz" --force --accept-capabilities --no-enable
       - name: Inspect extension runtime registrations
         run: node "$RUNNER_TEMP/sms-host/node_modules/openclaw/openclaw.mjs" plugins inspect sms --runtime --json
