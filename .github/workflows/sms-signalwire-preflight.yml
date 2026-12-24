@@ -1,0 +1,81 @@
+name: SMS SignalWire remaining preflight
+
+on:
+  push:
+    branches: [ci/sms-signalwire-server-validation]
+    paths:
+      - .github/workflows/sms-signalwire-preflight.yml
+      - .github/sms-preflight/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: sms-signalwire-remaining-preflight
+  cancel-in-progress: false
+
+jobs:
+  host-compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CI: "true"
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - name: Checkout only preflight harnesses
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/sms-preflight
+      - name: Set up matching Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Download already-tested compiled plugin
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: sms-signalwire-9680a800-compiled
+          run-id: 51617089183
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/sms-package
+      - name: Verify artifact and prepare isolated paths
+        run: |
+          echo "e5113bce9c532902649a4e04d62c4ad7bcbd2500111f15096352b752db7f2b83  $RUNNER_TEMP/sms-package/openclaw-sms-2026.12.17.tgz" | sha256sum --check -
+          mkdir -p "$RUNNER_TEMP/sms-preflight-results" "$RUNNER_TEMP/sms-preflight"
+          echo "OPENCLAW_HOST_ROOT=$RUNNER_TEMP/sms-host/node_modules/openclaw" >> "$GITHUB_ENV"
+          echo "OPENCLAW_CLI=$RUNNER_TEMP/sms-host/node_modules/openclaw/openclaw.mjs" >> "$GITHUB_ENV"
+          echo "SMS_PLUGIN_ARCHIVE=$RUNNER_TEMP/sms-package/openclaw-sms-2026.12.17.tgz" >> "$GITHUB_ENV"
+          echo "SMS_PREFLIGHT_OUTPUT_DIR=$RUNNER_TEMP/sms-preflight-results" >> "$GITHUB_ENV"
+          echo "SMS_PREFLIGHT_ROOT=$RUNNER_TEMP/sms-preflight" >> "$GITHUB_ENV"
+      - name: Install matching published host in disposable directory
+        run: npm install --prefix "$RUNNER_TEMP/sms-host" --ignore-scripts --no-audit --no-fund openclaw@2026.12.19
+      - name: Verify host version
+        run: node "$OPENCLAW_CLI" --version
+      - name: Configured startup and persistence
+        id: startup
+        continue-on-error: true
+        run: bash .github/sms-preflight/run-isolated.sh .github/sms-preflight/configured-startup.mjs
+      - name: Compiled-plugin MMS compatibility
+        id: mms
+        continue-on-error: true
+        run: bash .github/sms-preflight/run-isolated.sh .github/sms-preflight/mms-compatibility.mjs
+      - name: Preserve compatibility evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: sms-signalwire-preflight-results
+          path: ${{ runner.temp }}/sms-preflight-results/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Require both checks to pass
+        if: always()
+        env:
+          STARTUP_RESULT: ${{ steps.startup.outcome }}
+          MMS_RESULT: ${{ steps.mms.outcome }}
+        run: |
+          printf "startup=%s\nmms=%s\n" "$STARTUP_RESULT" "$MMS_RESULT"
+          test "$STARTUP_RESULT" = success
+          test "$MMS_RESULT" = success
